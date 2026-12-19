@@ -1,0 +1,25 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//lean-toxcore:build_defs.bzl", "lean_library", "lean_test")
+
+py_binary(
+    name = "lean_compile",
+    srcs = ["lean_compile.py"],
+    visibility = ["//visibility:public"],
+)
+
+# Smoke test for the Lean rules. Shout imports Greet, and rules_test imports
+# this library.
+lean_library(
+    name = "rules_test_greet",
+    srcs = [
+        "RulesTest/Greet.lean",
+        "RulesTest/Shout.lean",
+    ],
+)
+
+lean_test(
+    name = "rules_test",
+    size = "small",
+    srcs = ["RulesTest/Main.lean"],
+    deps = [":rules_test_greet"],
+)
