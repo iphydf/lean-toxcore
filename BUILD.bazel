@@ -1,1 +1,1185 @@
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//lean-toxcore:build_defs.bzl", "lean_binary", "lean_check_test", "lean_library", "lean_test")
+
 exports_files(["build_defs.bzl"])
+
+# Foundation libraries (no libsodium in the pure core).
+
+lean_library(
+    name = "base",
+    srcs = glob(["Tox/Base/*.lean"]),
+    visibility = ["//lean-toxcore:__subpackages__"],
+)
+
+cc_library(
+    name = "sodium",
+    srcs = ["Tox/Crypto/sodium.c"],
+    deps = [
+        "@lean4",
+        "@libsodium",
+    ],
+)
+
+lean_library(
+    name = "crypto",
+    srcs = glob(
+        ["Tox/Crypto/*.lean"],
+        exclude = ["Tox/Crypto/Sodium.lean"],
+    ),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [":base"],
+)
+
+lean_library(
+    name = "crypto_sodium",
+    srcs = ["Tox/Crypto/Sodium.lean"],
+    c_deps = [":sodium"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [":crypto"],
+)
+
+lean_library(
+    name = "net",
+    srcs = glob(["Tox/Net/*.lean"]),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [":base"],
+)
+
+lean_library(
+    name = "framework",
+    srcs = glob(["Tox/Framework/*.lean"]),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+    ],
+)
+
+# Shared wire formats.
+
+lean_library(
+    name = "wire_packet",
+    srcs = ["Tox/Wire/Packet.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+)
+
+lean_library(
+    name = "wire_common",
+    srcs = ["Tox/Wire/Common.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":net",
+    ],
+)
+
+lean_library(
+    name = "wire_announce",
+    srcs = ["Tox/Wire/Announce.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [":wire_common"],
+)
+
+lean_library(
+    name = "wire_relay",
+    srcs = ["Tox/Wire/Relay.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [":crypto"],
+)
+
+lean_library(
+    name = "wire_onion",
+    srcs = ["Tox/Wire/Onion.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":crypto",
+        ":wire_common",
+        ":wire_packet",
+    ],
+)
+
+# Layer faces.
+
+lean_library(
+    name = "io_interface",
+    srcs = ["Tox/Io/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":framework",
+        ":wire_common",
+    ],
+)
+
+lean_library(
+    name = "overlay_interface",
+    srcs = ["Tox/Overlay/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":crypto",
+        ":framework",
+        ":wire_common",
+        ":wire_packet",
+    ],
+)
+
+lean_library(
+    name = "relay_server_interface",
+    srcs = ["Tox/RelayServer/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":crypto",
+        ":framework",
+        ":net",
+    ],
+)
+
+lean_library(
+    name = "onion_router_interface",
+    srcs = ["Tox/OnionRouter/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":framework",
+        ":wire_announce",
+    ],
+)
+
+lean_library(
+    name = "rendezvous_interface",
+    srcs = ["Tox/Rendezvous/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":framework",
+        ":wire_announce",
+    ],
+)
+
+lean_library(
+    name = "session_interface",
+    srcs = ["Tox/Session/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":crypto",
+        ":framework",
+        ":net",
+    ],
+)
+
+lean_library(
+    name = "messaging_interface",
+    srcs = ["Tox/Messaging/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":framework",
+        ":net",
+    ],
+)
+
+lean_library(
+    name = "conference_interface",
+    srcs = ["Tox/Conference/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":framework",
+    ],
+)
+
+lean_library(
+    name = "group_interface",
+    srcs = ["Tox/Group/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":crypto",
+        ":framework",
+        ":wire_common",
+    ],
+)
+
+lean_library(
+    name = "api_interface",
+    srcs = ["Tox/Api/Interface.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":conference_interface",
+        ":group_interface",
+        ":messaging_interface",
+    ],
+)
+
+# Layer implementations (strictly matching the layer table; faces only).
+
+lean_library(
+    name = "overlay",
+    srcs = glob(
+        ["Tox/Overlay/*.lean"],
+        exclude = ["Tox/Overlay/Interface.lean"],
+    ),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":framework",
+        ":io_interface",
+        ":net",
+        ":overlay_interface",
+        ":wire_common",
+        ":wire_packet",
+        ":wire_relay",
+    ],
+)
+
+lean_library(
+    name = "relay_server",
+    srcs = glob(
+        ["Tox/RelayServer/*.lean"],
+        exclude = ["Tox/RelayServer/Interface.lean"],
+    ),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":framework",
+        ":io_interface",
+        ":relay_server_interface",
+        ":wire_relay",
+    ],
+)
+
+lean_library(
+    name = "onion_router",
+    srcs = glob(
+        ["Tox/OnionRouter/*.lean"],
+        exclude = ["Tox/OnionRouter/Interface.lean"],
+    ),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":framework",
+        ":onion_router_interface",
+        ":overlay_interface",
+        ":relay_server_interface",
+        ":wire_announce",
+        ":wire_onion",
+        ":wire_packet",
+    ],
+)
+
+lean_library(
+    name = "rendezvous",
+    srcs = glob(
+        ["Tox/Rendezvous/*.lean"],
+        exclude = ["Tox/Rendezvous/Interface.lean"],
+    ),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":framework",
+        ":net",
+        ":overlay_interface",
+        ":rendezvous_interface",
+        ":wire_announce",
+        ":wire_common",
+        ":wire_onion",
+        ":wire_packet",
+    ],
+)
+
+lean_library(
+    name = "session",
+    srcs = glob(
+        ["Tox/Session/*.lean"],
+        exclude = ["Tox/Session/Interface.lean"],
+    ),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":framework",
+        ":net",
+        ":overlay_interface",
+        ":session_interface",
+        ":rendezvous_interface",
+        ":wire_common",
+        ":wire_packet",
+    ],
+)
+
+lean_library(
+    name = "messaging",
+    srcs = glob(
+        ["Tox/Messaging/*.lean"],
+        exclude = ["Tox/Messaging/Interface.lean"],
+    ),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":framework",
+        ":messaging_interface",
+        ":net",
+        ":session_interface",
+        ":wire_packet",
+    ],
+)
+
+lean_library(
+    name = "conference",
+    srcs = glob(
+        ["Tox/Conference/*.lean"],
+        exclude = ["Tox/Conference/Interface.lean"],
+    ),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":conference_interface",
+        ":crypto",
+        ":framework",
+        ":messaging_interface",
+        ":session_interface",
+    ],
+)
+
+lean_library(
+    name = "group",
+    srcs = glob(
+        ["Tox/Group/*.lean"],
+        exclude = ["Tox/Group/Interface.lean"],
+    ),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":group_interface",
+        ":framework",
+        ":messaging_interface",
+        ":net",
+        ":onion_router_interface",
+        ":overlay_interface",
+        ":rendezvous_interface",
+        ":wire_announce",
+        ":wire_packet",
+    ],
+)
+
+lean_library(
+    name = "api",
+    srcs = ["Tox/Api/Layer.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":api_interface",
+        ":framework",
+    ],
+)
+
+# Node wiring (still independent of libsodium).
+
+lean_library(
+    name = "node_info",
+    srcs = ["Tox/Node/Info.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":wire_packet",
+    ],
+)
+
+lean_library(
+    name = "bootstrap_node",
+    srcs = ["Tox/Node/Bootstrap.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":onion_router",
+        ":overlay",
+        ":relay_server",
+    ],
+)
+
+lean_library(
+    name = "node",
+    srcs = [
+        "Tox/Node/Node.lean",
+        "Tox/Node/Trace.lean",
+    ],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":api",
+        ":bootstrap_node",
+        ":conference",
+        ":group",
+        ":messaging",
+        ":session",
+        ":rendezvous",
+    ],
+)
+
+# Edge converters, shell, engine, client, and applications.
+
+lean_library(
+    name = "save",
+    srcs = glob(["Tox/Save/*.lean"]),
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":conference_interface",
+        ":crypto",
+        ":group_interface",
+        ":messaging_interface",
+        ":net",
+        ":overlay_interface",
+        ":rendezvous_interface",
+        ":wire_common",
+    ],
+)
+
+lean_library(
+    name = "node_save",
+    srcs = ["Tox/Node/Save.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":group_interface",
+        ":node",
+        ":save",
+    ],
+)
+
+cc_library(
+    name = "clock",
+    srcs = ["Tox/Io/clock.c"],
+    deps = ["@lean4"],
+)
+
+lean_library(
+    name = "io",
+    srcs = glob(["Tox/Io/*.lean"], exclude = ["Tox/Io/Interface.lean"]),
+    c_deps = [":clock"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":net",
+    ],
+)
+
+lean_library(
+    name = "engine",
+    srcs = glob(["Tox/Engine/*.lean"]),
+    visibility = ["//visibility:public"],
+    deps = [
+        ":api_interface",
+        ":base",
+        ":conference_interface",
+        ":crypto",
+        ":crypto_sodium",
+        ":group_interface",
+        ":framework",
+        ":io_interface",
+        ":messaging_interface",
+        ":net",
+        ":node",
+        ":node_save",
+        ":session_interface",
+        ":save",
+        ":wire_common",
+    ],
+)
+
+cc_library(
+    name = "engine_api",
+    srcs = ["Tox/Engine/engine.c"],
+    hdrs = ["Tox/Engine/tox_engine.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":engine_cc",
+        "@lean4",
+        "@libsodium",
+    ],
+)
+
+cc_test(
+    name = "engine_api_test",
+    size = "small",
+    srcs = ["Test/Engine/engine_test.c"],
+    deps = [":engine_api"],
+)
+
+lean_library(
+    name = "client",
+    srcs = glob(["Tox/Client/*.lean"]),
+    visibility = ["//visibility:public"],
+    deps = [
+        ":api_interface",
+        ":crypto_sodium",
+        ":node",
+        ":node_save",
+        ":save",
+        ":io",
+    ],
+)
+
+lean_binary(
+    name = "dht_node",
+    srcs = ["App/DhtNode.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":bootstrap_node",
+        ":crypto_sodium",
+        ":node_info",
+        ":io",
+    ],
+)
+
+lean_binary(
+    name = "echo_bot",
+    srcs = ["App/EchoBot.lean"],
+    deps = [
+        ":client",
+        ":io",
+    ],
+)
+
+lean_binary(
+    name = "tox_node",
+    srcs = ["App/ToxNode.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":client",
+        ":io",
+    ],
+)
+
+# Proof library (separate from the engine; never imported by Tox/).
+
+lean_library(
+    name = "proof",
+    testonly = True,
+    srcs = [
+        "Proof/Codec.lean",
+        "Proof/Handshake.lean",
+        "Proof/Laws.lean",
+        "Proof/Symbolic.lean",
+    ],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":base",
+        ":crypto",
+        ":messaging",
+        ":session",
+        ":wire_common",
+    ],
+)
+
+lean_library(
+    name = "proof_sodium",
+    testonly = True,
+    srcs = ["Proof/SodiumLaws.lean"],
+    visibility = ["//lean-toxcore:__subpackages__"],
+    deps = [
+        ":crypto_sodium",
+        ":proof",
+    ],
+)
+
+# Test support and unit tests.
+
+lean_library(
+    name = "check",
+    testonly = True,
+    srcs = ["Test/Check.lean"],
+)
+
+lean_library(
+    name = "fake_crypto",
+    testonly = True,
+    srcs = ["Test/FakeCrypto.lean"],
+    deps = [
+        ":crypto",
+        ":framework",
+    ],
+)
+
+lean_library(
+    name = "conference_world",
+    testonly = True,
+    srcs = ["Test/Conference/World.lean"],
+    deps = [
+        ":conference",
+        ":fake_crypto",
+    ],
+)
+
+lean_library(
+    name = "group_world",
+    testonly = True,
+    srcs = ["Test/Group/World.lean"],
+    deps = [
+        ":fake_crypto",
+        ":group",
+        ":save",
+    ],
+)
+
+lean_library(
+    name = "network",
+    testonly = True,
+    srcs = ["Test/Network.lean"],
+    deps = [
+        ":bootstrap_node",
+        ":fake_crypto",
+        ":node",
+        ":node_save",
+        ":save",
+    ],
+)
+
+lean_test(
+    name = "codec_test",
+    size = "small",
+    srcs = ["Test/Base/CodecTest.lean"],
+    deps = [
+        ":base",
+        ":check",
+        ":wire_announce",
+        ":wire_onion",
+        ":wire_packet",
+    ],
+)
+
+lean_test(
+    name = "msgpack_test",
+    size = "small",
+    srcs = ["Test/Base/MsgPackTest.lean"],
+    deps = [
+        ":base",
+        ":check",
+    ],
+)
+
+lean_test(
+    name = "box_test",
+    size = "small",
+    srcs = ["Test/Crypto/BoxTest.lean"],
+    deps = [
+        ":check",
+        ":crypto",
+        ":crypto_sodium",
+    ],
+)
+
+lean_test(
+    name = "sign_test",
+    size = "small",
+    srcs = ["Test/Crypto/SignTest.lean"],
+    deps = [
+        ":check",
+        ":crypto",
+        ":crypto_sodium",
+    ],
+)
+
+lean_test(
+    name = "keyring_test",
+    size = "small",
+    srcs = ["Test/Crypto/KeyRingTest.lean"],
+    deps = [
+        ":check",
+        ":crypto",
+        ":fake_crypto",
+    ],
+)
+
+lean_test(
+    name = "framework_test",
+    size = "small",
+    srcs = ["Test/Framework/FrameworkTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":framework",
+    ],
+)
+
+lean_test(
+    name = "pending_test",
+    size = "small",
+    srcs = ["Test/Dht/PendingTest.lean"],
+    deps = [
+        ":base",
+        ":check",
+    ],
+)
+
+lean_test(
+    name = "wire_dht_test",
+    size = "small",
+    srcs = ["Test/Wire/DhtTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":overlay",
+    ],
+)
+
+lean_test(
+    name = "toxcore_test",
+    size = "small",
+    srcs = ["Test/Wire/ToxcoreTest.lean"],
+    deps = [
+        ":check",
+        ":conference",
+        ":crypto_sodium",
+        ":group",
+        ":messaging",
+        ":overlay",
+        ":rendezvous",
+        ":save",
+        ":session",
+    ],
+)
+
+lean_test(
+    name = "kbuckets_test",
+    size = "small",
+    srcs = ["Test/Dht/KBucketsTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":overlay",
+    ],
+)
+
+lean_test(
+    name = "dht_test",
+    size = "medium",
+    srcs = ["Test/Dht/DhtTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":overlay",
+    ],
+)
+
+lean_test(
+    name = "relays_test",
+    size = "medium",
+    srcs = ["Test/Relay/RelaysTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":overlay",
+    ],
+)
+
+lean_test(
+    name = "relay_test",
+    size = "small",
+    srcs = ["Test/Relay/RelayTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":relay_server",
+    ],
+)
+
+lean_test(
+    name = "onion_forward_test",
+    size = "small",
+    srcs = ["Test/Onion/ForwardTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":onion_router",
+    ],
+)
+
+lean_test(
+    name = "onion_announce_test",
+    size = "small",
+    srcs = ["Test/Onion/AnnounceTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":onion_router",
+    ],
+)
+
+lean_test(
+    name = "rendezvous_test",
+    size = "small",
+    srcs = ["Test/Rendezvous/RendezvousTest.lean"],
+    deps = [
+        ":base",
+        ":check",
+        ":crypto",
+        ":fake_crypto",
+        ":framework",
+        ":net",
+        ":overlay_interface",
+        ":rendezvous",
+        ":rendezvous_interface",
+        ":wire_announce",
+        ":wire_common",
+        ":wire_onion",
+        ":wire_packet",
+    ],
+)
+
+lean_test(
+    name = "cookie_test",
+    size = "small",
+    srcs = ["Test/Session/CookieTest.lean"],
+    deps = [
+        ":check",
+        ":crypto_sodium",
+        ":fake_crypto",
+        ":session",
+    ],
+)
+
+lean_test(
+    name = "window_test",
+    size = "small",
+    srcs = ["Test/Session/WindowTest.lean"],
+    deps = [
+        ":check",
+        ":session",
+    ],
+)
+
+lean_test(
+    name = "sessions_test",
+    size = "small",
+    srcs = ["Test/Session/SessionsTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":framework",
+        ":session",
+    ],
+)
+
+lean_test(
+    name = "pacing_test",
+    size = "small",
+    srcs = ["Test/Session/PacingTest.lean"],
+    deps = [
+        ":check",
+        ":session",
+    ],
+)
+
+lean_test(
+    name = "pacing_sim_test",
+    size = "medium",
+    srcs = ["Test/Session/PacingSimTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":framework",
+        ":session",
+    ],
+)
+
+lean_test(
+    name = "files_test",
+    size = "small",
+    srcs = ["Test/Messaging/FilesTest.lean"],
+    deps = [
+        ":check",
+        ":messaging",
+    ],
+)
+
+lean_test(
+    name = "messaging_layer_test",
+    size = "small",
+    srcs = ["Test/Messaging/MessagingLayerTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":messaging",
+    ],
+)
+
+lean_test(
+    name = "conference_test",
+    size = "small",
+    srcs = ["Test/Conference/ConferenceTest.lean"],
+    deps = [
+        ":check",
+        ":conference",
+        ":fake_crypto",
+    ],
+)
+
+lean_test(
+    name = "conference_recall_test",
+    size = "small",
+    srcs = ["Test/Conference/RecallTest.lean"],
+    deps = [
+        ":check",
+        ":conference_world",
+    ],
+)
+
+lean_test(
+    name = "conference_return_test",
+    size = "small",
+    srcs = ["Test/Conference/ReturnTest.lean"],
+    deps = [
+        ":check",
+        ":conference_world",
+    ],
+)
+
+lean_test(
+    name = "conference_script_test",
+    size = "large",
+    srcs = ["Test/Conference/ScriptTest.lean"],
+    deps = [
+        ":check",
+        ":conference_world",
+    ],
+)
+
+lean_test(
+    name = "group_chat_test",
+    size = "enormous",
+    srcs = ["Test/Group/ChatTest.lean"],
+    deps = [
+        ":check",
+        ":framework",
+        ":group_world",
+    ],
+)
+
+lean_test(
+    name = "group_crossing_test",
+    size = "large",
+    srcs = ["Test/Group/CrossingTest.lean"],
+    deps = [
+        ":check",
+        ":group_world",
+    ],
+)
+
+lean_test(
+    name = "group_password_test",
+    size = "medium",
+    srcs = ["Test/Group/PasswordTest.lean"],
+    deps = [
+        ":check",
+        ":group_world",
+    ],
+)
+
+lean_test(
+    name = "group_restart_test",
+    size = "enormous",
+    srcs = ["Test/Group/RestartTest.lean"],
+    deps = [
+        ":check",
+        ":group_world",
+    ],
+)
+
+lean_test(
+    name = "group_script_test",
+    size = "enormous",
+    srcs = ["Test/Group/ScriptTest.lean"],
+    deps = [
+        ":check",
+        ":group_world",
+    ],
+)
+
+lean_test(
+    name = "api_test",
+    size = "small",
+    srcs = ["Test/Api/ApiTest.lean"],
+    deps = [
+        ":api",
+        ":api_interface",
+        ":check",
+        ":fake_crypto",
+        ":framework",
+    ],
+)
+
+lean_test(
+    name = "symbolic_test",
+    size = "small",
+    srcs = ["Test/Proof/SymbolicTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":proof",
+    ],
+)
+
+lean_check_test(
+    name = "proof_axioms_test",
+    size = "enormous",
+    src = "Test/Proof/AxiomsCheck.lean",
+    check_modules = [
+        "Proof.Laws",
+        "Proof.Codec",
+        "Proof.Symbolic",
+        "Proof.Handshake",
+        "Proof.SodiumLaws",
+    ],
+    deps = [
+        ":proof",
+        ":proof_sodium",
+    ],
+)
+
+lean_test(
+    name = "node_test",
+    size = "small",
+    srcs = ["Test/Node/NodeTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":node",
+        ":node_info",
+    ],
+)
+
+lean_test(
+    name = "hostile_test",
+    size = "large",
+    srcs = ["Test/Node/HostileTest.lean"],
+    deps = [
+        ":check",
+        ":network",
+    ],
+)
+
+lean_test(
+    name = "outage_test",
+    size = "large",
+    srcs = ["Test/Node/OutageTest.lean"],
+    deps = [
+        ":check",
+        ":network",
+    ],
+)
+
+lean_test(
+    name = "reunion_test",
+    size = "enormous",
+    srcs = ["Test/Node/ReunionTest.lean"],
+    deps = [
+        ":check",
+        ":network",
+    ],
+)
+
+lean_test(
+    name = "route_test",
+    size = "enormous",
+    srcs = ["Test/Node/RouteTest.lean"],
+    deps = [
+        ":check",
+        ":network",
+    ],
+)
+
+lean_test(
+    name = "node_script_test",
+    size = "large",
+    srcs = ["Test/Node/ScriptTest.lean"],
+    deps = [
+        ":check",
+        ":network",
+    ],
+)
+
+lean_test(
+    name = "contact_test",
+    size = "large",
+    srcs = ["Test/Node/ContactTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":node",
+    ],
+)
+
+lean_test(
+    name = "messaging_test",
+    size = "large",
+    srcs = ["Test/Messaging/MessagingTest.lean"],
+    deps = [
+        ":bootstrap_node",
+        ":check",
+        ":fake_crypto",
+        ":network",
+        ":node",
+        ":save",
+    ],
+)
+
+lean_test(
+    name = "transfer_test",
+    size = "medium",
+    srcs = ["Test/Messaging/TransferTest.lean"],
+    deps = [
+        ":check",
+        ":framework",
+        ":messaging_interface",
+        ":network",
+    ],
+)
+
+lean_test(
+    name = "save_test",
+    size = "small",
+    srcs = ["Test/Messaging/SaveTest.lean"],
+    deps = [
+        ":check",
+        ":fake_crypto",
+        ":save",
+    ],
+)
+
+lean_test(
+    name = "engine_test",
+    size = "small",
+    srcs = ["Test/Engine/EngineTest.lean"],
+    deps = [
+        ":api_interface",
+        ":base",
+        ":check",
+        ":crypto",
+        ":crypto_sodium",
+        ":engine",
+        ":net",
+    ],
+)
+
+lean_test(
+    name = "client_test",
+    size = "small",
+    srcs = ["Test/Client/ClientTest.lean"],
+    deps = [
+        ":check",
+        ":client",
+        ":framework",
+    ],
+)
+
+lean_test(
+    name = "io_test",
+    size = "small",
+    srcs = ["Test/Io/IoTest.lean"],
+    deps = [
+        ":base",
+        ":check",
+        ":net",
+        ":io",
+    ],
+)

@@ -1,10 +1,31 @@
 load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//lean-toxcore:build_defs.bzl", "lean_library", "lean_test")
 
 py_binary(
     name = "lean_compile",
     srcs = ["lean_compile.py"],
     visibility = ["//visibility:public"],
+)
+
+py_binary(
+    name = "lean_check",
+    srcs = ["lean_check.py"],
+    visibility = ["//visibility:public"],
+)
+
+sh_test(
+    name = "forbidden_import_test",
+    size = "medium",
+    srcs = ["forbidden_import_test.sh"],
+    args = [
+        "$(rootpath :lean_compile)",
+        "$(rootpath @lean4//:bin/lean)",
+    ],
+    data = [
+        ":lean_compile",
+        "@lean4//:bin/lean",
+    ],
 )
 
 # Smoke test for the Lean rules. Shout imports Greet, and rules_test imports
@@ -23,3 +44,70 @@ lean_test(
     srcs = ["RulesTest/Main.lean"],
     deps = [":rules_test_greet"],
 )
+
+sh_test(
+    name = "dht_node_test",
+    size = "medium",
+    srcs = ["dht_node_test.sh"],
+    args = [
+        "$(rootpath //hs-toxcore/tools:tox-c-peer)",
+        "$(rootpath //lean-toxcore:tox_node)",
+        "$(rootpath //lean-toxcore:dht_node)",
+    ],
+    data = [
+        "//hs-toxcore/tools:tox-c-peer",
+        "//lean-toxcore:dht_node",
+        "//lean-toxcore:tox_node",
+    ],
+    tags = [
+        "block-network",
+        "haskell",
+        "no-cross",
+        "no-windows",
+    ],
+)
+
+[sh_test(
+    name = "c_interop_%s_test" % mode.replace("-", "_"),
+    size = "enormous" if mode in ["group-tcp-save", "group-tcp-late"] else "large" if mode in ["group-save", "group-public-lean"] else "medium",
+    srcs = ["c_interop_test.sh"],
+    args = [
+        "$(rootpath //hs-toxcore/tools:tox-c-peer)",
+        "$(rootpath //lean-toxcore:tox_node)",
+        mode,
+    ],
+    data = [
+        "//hs-toxcore/tools:tox-c-peer",
+        "//lean-toxcore:tox_node",
+    ],
+    # Run tests in isolated networks so they don't receive packets from other tests.
+    tags = [
+        "block-network",
+        "haskell",
+        "no-cross",
+        "no-windows",
+    ],
+) for mode in [
+    "direct",
+    "lean-request",
+    "c-request",
+    "file",
+    "tcp",
+    "tcp-c",
+    "tcp-both",
+    "tcp-file",
+    "save",
+    "conference",
+    "conference-lean",
+    "group",
+    "group-lean",
+    "group-tcp",
+    "group-tcp-lean",
+    "group-tcp-save",
+    "group-tcp-late",
+    "group-public",
+    "group-public-lean",
+    "group-save",
+    "group-moderate",
+    "group-moderate-lean",
+]]
