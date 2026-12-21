@@ -1,10 +1,32 @@
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//lean-toxcore:build_defs.bzl", "lean_library", "lean_test")
 
+# These run on the build machine, also when we compile for another one.
 py_binary(
     name = "lean_compile",
     srcs = ["lean_compile.py"],
+    tags = ["no-cross"],
     visibility = ["//visibility:public"],
+)
+
+py_binary(
+    name = "lean_check",
+    srcs = ["lean_check.py"],
+    tags = ["no-cross"],
+    visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "lean_compile_test",
+    size = "medium",
+    srcs = [
+        "lean_compile.py",
+        "lean_compile_test.py",
+    ],
+    data = ["@lean4//:bin/lean"],
+    env = {"LEAN": "$(rootpath @lean4//:bin/lean)"},
+    imports = ["."],
+    tags = ["no-cross"],
 )
 
 # Smoke test for the Lean rules. Shout imports Greet, and rules_test imports
@@ -23,3 +45,83 @@ lean_test(
     srcs = ["RulesTest/Main.lean"],
     deps = [":rules_test_greet"],
 )
+
+py_test(
+    name = "dht_node_test",
+    size = "medium",
+    srcs = [
+        "dht_node_test.py",
+        "peers.py",
+    ],
+    args = [
+        "$(rootpath //hs-toxcore/tools:tox-c-peer)",
+        "$(rootpath //lean-toxcore:tox_node)",
+        "$(rootpath //lean-toxcore:dht_node)",
+    ],
+    data = [
+        "//hs-toxcore/tools:tox-c-peer",
+        "//lean-toxcore:dht_node",
+        "//lean-toxcore:tox_node",
+    ],
+    imports = ["."],
+    tags = [
+        "block-network",
+        "haskell",
+        "no-cross",
+        "no-windows",
+    ],
+)
+
+[py_test(
+    name = "c_interop_%s_test" % mode.replace("-", "_"),
+    size = "enormous" if mode in ["group-tcp-save", "group-tcp-late"] else "large" if mode in ["group-save", "group-public-lean"] else "medium",
+    srcs = [
+        "c_interop_test.py",
+        "peers.py",
+    ],
+    args = [
+        "$(rootpath //hs-toxcore/tools:tox-c-peer)",
+        "$(rootpath //lean-toxcore:tox_node)",
+        mode,
+    ],
+    data = [
+        "//hs-toxcore/tools:tox-c-peer",
+        "//lean-toxcore:tox_node",
+    ],
+    imports = ["."],
+    main = "c_interop_test.py",
+    # Run tests in isolated networks so they don't receive packets from other tests.
+    tags = [
+        "block-network",
+        "haskell",
+        "no-cross",
+        "no-windows",
+    ],
+) for mode in [
+    "direct",
+    "classic",
+    "noise-only",
+    "noise-only-tcp",
+    "noise-only-c-init",
+    "lean-request",
+    "c-request",
+    "file",
+    "tcp",
+    "tcp-c",
+    "tcp-both",
+    "tcp-file",
+    "save",
+    "conference",
+    "conference-lean",
+    "group",
+    "group-lean",
+    "group-tcp",
+    "group-tcp-lean",
+    "group-tcp-save",
+    "group-tcp-late",
+    "group-public",
+    "group-public-lean",
+    "group-save",
+    "group-moderate",
+    "group-moderate-lean",
+]]

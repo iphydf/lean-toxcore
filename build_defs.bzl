@@ -15,6 +15,8 @@ LeanInfo = provider(
     fields = {
         "oleans": "Depset of direct and transitive .olean and .ilean files.",
         "paths": "Depset of output directories to add to LEAN_PATH.",
+        "direct_modules": "List of module names defined directly by this target.",
+        "modules": "Depset of direct and transitive module names.",
     },
 )
 
@@ -32,6 +34,7 @@ def _lean_library_impl(ctx):
     outputs = []
     c_files = []
     modules = []
+    module_names = []
     out_dir = None
     for src in ctx.files.srcs:
         if not src.path.startswith(prefix) or not src.path.endswith(".lean"):
@@ -42,15 +45,23 @@ def _lean_library_impl(ctx):
         outputs.append(ctx.actions.declare_file("%s/%s.ilean" % (ctx.label.name, rel)))
         c_files.append(ctx.actions.declare_file("%s/%s.c" % (ctx.label.name, rel)))
         out_dir = olean.path[:-len("/%s.olean" % rel)]
-        modules.append("%s=%s" % (rel.replace("/", "."), src.path))
+        mod_name = rel.replace("/", ".")
+        module_names.append(mod_name)
+        modules.append("%s=%s" % (mod_name, src.path))
 
     deps = [dep[LeanInfo] for dep in ctx.attr.deps]
     dep_paths = depset(transitive = [dep.paths for dep in deps])
+    direct_mods = [m for dep in deps for m in dep.direct_modules]
+    known_mods = depset(transitive = [dep.modules for dep in deps])
 
     args = ctx.actions.args()
     args.add(ctx.file._lean)
     args.add(out_dir)
+    args.add("--strict-imports")
+    args.add("--no-partial")
     args.add_all(dep_paths, before_each = "--path")
+    args.add_all(direct_mods, before_each = "--direct")
+    args.add_all(known_mods, before_each = "--known")
     args.add_all(modules)
     ctx.actions.run(
         executable = ctx.executable._compile,
@@ -65,6 +76,8 @@ def _lean_library_impl(ctx):
         LeanInfo(
             oleans = depset(outputs, transitive = [dep.oleans for dep in deps]),
             paths = depset([out_dir], transitive = [dep.paths for dep in deps]),
+            direct_modules = module_names,
+            modules = depset(module_names, transitive = [dep.modules for dep in deps]),
         ),
         DefaultInfo(files = depset(outputs)),
         OutputGroupInfo(c = depset(c_files)),
@@ -111,7 +124,7 @@ def lean_library(name, srcs, deps = [], c_deps = [], visibility = None, testonly
         name = name + "_cc",
         srcs = [name + "_c"],
         copts = _COPTS,
-        deps = [_cc(dep) for dep in deps] + c_deps + ["@lean4//:runtime"],
+        deps = [_cc(dep) for dep in deps] + c_deps + ["@lean4//:lean4"],
         visibility = visibility,
         testonly = testonly,
     )
@@ -145,3 +158,56 @@ def lean_test(name, srcs, deps = [], c_deps = [], **kwargs):
     """
     lean_library(name = name + "_lib", srcs = srcs, deps = deps, c_deps = c_deps, testonly = True)
     cc_test(name = name, deps = [name + "_lib_cc"], **kwargs)
+
+def _lean_check_test_impl(ctx):
+    deps = [dep[LeanInfo] for dep in ctx.attr.deps]
+    oleans = [f for f in depset(transitive = [d.oleans for d in deps]).to_list() if f.path.endswith(".olean")]
+    roots = depset(transitive = [d.paths for d in deps]).to_list()
+    mappings = []
+    for f in oleans:
+        rel = None
+        for r in roots:
+            prefix = r + "/"
+            if f.path.startswith(prefix):
+                rel = f.path[len(prefix):]
+                break
+        if rel == None:
+            fail("cannot determine module path for %s" % f.path)
+        mappings.append("--olean=%s=%s" % (rel, f.short_path))
+    checks = ["--check=%s" % m for m in ctx.attr.check_modules]
+    runner = ctx.actions.declare_file(ctx.label.name + ".sh")
+    parts = [
+        "exec",
+        "'%s'" % ctx.executable._checker.short_path,
+        "'%s'" % ctx.file._lean.short_path,
+        "'%s'" % ctx.file.src.short_path,
+    ] + ["'%s'" % m for m in mappings] + ["'%s'" % c for c in checks]
+    ctx.actions.write(
+        output = runner,
+        content = "#!/usr/bin/env bash\nset -euo pipefail\n" + " ".join(parts) + "\n",
+        is_executable = True,
+    )
+    runfiles = ctx.runfiles(files = oleans + [ctx.file.src, ctx.file._lean]).merge(
+        ctx.attr._checker[DefaultInfo].default_runfiles,
+    )
+    return [DefaultInfo(executable = runner, runfiles = runfiles)]
+
+lean_check_test = rule(
+    implementation = _lean_check_test_impl,
+    test = True,
+    attrs = {
+        "src": attr.label(allow_single_file = [".lean"], mandatory = True),
+        "deps": attr.label_list(providers = [LeanInfo]),
+        "check_modules": attr.string_list(),
+        "_checker": attr.label(
+            default = Label("//lean-toxcore/tools:lean_check"),
+            executable = True,
+            cfg = "exec",
+        ),
+        "_lean": attr.label(
+            default = Label("@lean4//:bin/lean"),
+            allow_single_file = True,
+            cfg = "exec",
+        ),
+    },
+)
